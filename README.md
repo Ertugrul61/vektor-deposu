@@ -75,6 +75,14 @@ bash scripts/cokme-testi.sh          # T2 ve T3
 bash scripts/cokme-testi.sh T4 M3
 ```
 
+31 Aralık 2026, tek bilgisayar. Linux amd64 hedefinde `go build ./...` geçti.
+Go 1.26.5 ile derlenen testler Alpine 3.22 konteynerinde çalıştırıldı.
+Düğümün dokuz kurtarma vakası ve kataloğun dört testi PASS aldı.
+Katalog testi 32 eşzamanlı istekte tek başarıyı, yarım satır yazan alt sürecin
+SIGKILL sonrası kurtarılmasını, bozuk satırı ve yazma hatasını kapsıyor.
+Bu testte düğüm onayları test fonksiyonundan gelir. Gerçek küme sonuçları aşağıdadır.
+Compose yapılandırması ve Bash sözdizimi de PASS aldı.
+
 | Senaryo | Denetim | Durum |
 |---|---|---|
 | T2 | 5 düğüm, R=2, 10.000 ADD, düğüm başına 3200–4800 kayıt. Bir düğüm öldükten sonra 10.000 metin ve 20 sabit ASK 10 karşılaştırması | BLOCKED |
