@@ -112,10 +112,82 @@ func TestKatalogBozuk(t *testing.T) {
 }
 func TestKatalogYazmaHatasi(t *testing.T) {
 	y := acTest(t, t.TempDir())
-	if e := y.Kapat(); e != nil {
+	// Açık görünen katalogda gerçek dosya yazma hatası oluştur.
+	if e := y.katalog.f.Close(); e != nil {
 		t.Fatal(e)
 	}
 	if e := y.katalog.yaz(1, 2, onay); e == nil || y.Toplam() != 0 {
 		t.Fatal("hatalı yazma onaylandı")
+	}
+}
+
+func TestKatalogHataSonrasi(t *testing.T) {
+	y := acTest(t, t.TempDir())
+	if err := y.katalog.f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := y.katalog.yaz(8, 2, onay); err == nil {
+		t.Fatal("disk hatası bekleniyordu")
+	}
+	err := y.katalog.yaz(9, 2, func() (Konum, error) {
+		t.Fatal("disk hatasına rağmen dağıtım başladı")
+		return onay()
+	})
+	if err == nil || y.Toplam() != 0 {
+		t.Fatal("hatalı yazım görünür oldu")
+	}
+}
+
+func TestBekleyenKayit(t *testing.T) {
+	y := acTest(t, t.TempDir())
+	defer y.Kapat()
+	basladi := make(chan struct{})
+	devam := make(chan struct{})
+	sonuc := make(chan error, 1)
+	go func() {
+		sonuc <- y.katalog.yaz(1, 2, func() (Konum, error) {
+			close(basladi)
+			<-devam
+			return Konum{}, ErrYetersizKopya
+		})
+	}()
+	<-basladi
+	_, gorunur := y.konum(1)
+	ayni := y.katalog.yaz(1, 2, onay)
+	farkli := y.katalog.yaz(2, 2, onay)
+	close(devam)
+	if err := <-sonuc; err != ErrYetersizKopya || gorunur || ayni != ErrVar || farkli != nil || y.Toplam() != 1 {
+		t.Fatal(err, gorunur, ayni, farkli, y.Toplam())
+	}
+	if err := y.katalog.yaz(1, 2, onay); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestKopyaDegisimi(t *testing.T) {
+	dir := t.TempDir()
+	y := acTest(t, dir)
+	if err := y.katalog.yaz(1, 2, onay); err != nil {
+		t.Fatal(err)
+	}
+	if err := y.katalog.yaz(2, 2, func() (Konum, error) { return Konum{7, []uint32{0, 5}}, nil }); err != ErrYetersizKopya {
+		t.Fatal(err)
+	}
+	if err := y.katalog.yaz(2, 2, func() (Konum, error) { return Konum{7, []uint32{4, 5}}, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := y.Kapat(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := YeniShardYerlesim(nil, 1, dir); err == nil {
+		t.Fatal("farklı R kabul edildi")
+	}
+	y = acTest(t, dir)
+	defer y.Kapat()
+	eski, _ := y.konum(1)
+	eski.Dugumler[0] = 99
+	tekrar, _ := y.konum(1)
+	if tekrar.Dugumler[0] != 3 || y.katalog.shard[7][0] != 4 {
+		t.Fatal(tekrar, y.katalog.shard)
 	}
 }

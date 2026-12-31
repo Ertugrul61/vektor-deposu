@@ -42,7 +42,7 @@ func gecerli(ids []uint32, r int) bool {
 	}
 	goruldu := make(map[uint32]bool)
 	for _, id := range ids {
-		if goruldu[id] {
+		if id == 0 || goruldu[id] {
 			return false
 		}
 		goruldu[id] = true
@@ -107,6 +107,12 @@ func (k *katalog) yaz(id uint64, r int, dagit func() (Konum, error)) error {
 		k.mu.Unlock()
 		return ErrVar
 	}
+	// Disk hatasından sonra düğümlerde yeni sahipsiz kayıt oluşturma.
+	if k.hata != nil {
+		err := k.hata
+		k.mu.Unlock()
+		return err
+	}
 	k.bekleyen[id] = true
 	k.mu.Unlock()
 
@@ -156,5 +162,6 @@ func (y *ShardYerlesim) Kapat() error {
 	k := y.katalog
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	k.hata = os.ErrClosed
 	return k.f.Close()
 }
