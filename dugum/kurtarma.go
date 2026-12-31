@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"os"
+	"runtime"
 	"vektordeposu/vektor"
 )
 
@@ -83,8 +84,15 @@ func kurtar(m, v *os.File) (map[uint64]int64, error) {
 }
 
 func kes(f *os.File, n int64) error {
-	if err := f.Truncate(n); err != nil {
+	// Windows O_APPEND tanıtıcısında boyut değişikliğine izin vermiyor.
+	var err error
+	if runtime.GOOS == "windows" {
+		err = os.Truncate(f.Name(), n)
+	} else {
+		err = f.Truncate(n)
+	}
+	if err != nil {
 		return err
-	} // Linux: ftruncate
+	}
 	return f.Sync()
 }
