@@ -54,6 +54,7 @@ func main() {
 		if err != nil {
 			log.Fatalf("shard yerleşimi açılamadı: %v", err)
 		}
+		defer s.Kapat()
 		y = s
 	default:
 		log.Fatalf("bilinmeyen YERLESIM: %s", a.Yerlesim)
