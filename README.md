@@ -14,6 +14,81 @@ sorular anlamca aranmakta ve dil modeli cevap üretmektedir. Ancak kayıtlar yal
 bellekte ve tek kopya tutulmaktadır; bir düğüm `kill -9` ile öldürüldüğünde kayıtlar
 kaybolmaktadır. Bu eksikleri gidermek sizin görevinizdir.
 
+## Üye 3 · Kalıcılık, kurtarma ve test
+
+[İş bölümü ve değerlendirme](odev/ODEV-METNI.md#102-iş-bölümü) kapsamında
+@burakdemir-dev düğüm kurtarmasını, kalıcı kataloğu ve çökme senaryolarını hazırladı.
+Şablonun varsayılan bellek ve basit yerleşim ayarları değişmedi.
+
+### Düğümün açılması
+
+`AcDiskDepo` iki dosyayı açıp eşlemeden önce `kurtar` çağırır.
+Üye 1'in yazıcısı aynı kilit altında önce metni, ardından vektörü eklemeli
+ve her dosyayı ayrı ayrı `Sync` etmelidir. Bu sıra sayesinde iki dosyanın
+ortak, sağlam başlangıcı korunabilir.
+
+1. 16 baytlık metin başlığını oku. Uzunluğu protokoldeki 4096 bayt sınırıyla
+   ve kalan dosya boyuyla karşılaştır. IEEE CRC32 yalnızca metnin baytlarını kapsar.
+2. Aynı sıradaki 1544 baytlık vektör kaydının tam olduğunu ve aynı kimliği
+   taşıdığını doğrula. Haritaya metin başlığının başlangıç ofsetini ekle.
+3. Son geçerli çiftin ötesini önce vektörden, sonra metinden kes ve diske yaz.
+   Linux'ta `File.Truncate` açık dosya üzerinde `ftruncate` kullanır.
+   İki kesme arasında çökülürse bir sonraki açılış fazla metni yine temizler.
+   Ortada saptanan CRC hatasında açılış durur. Okuma hatası bozulma sayılmaz.
+
+Örneğin ikinci metin tamamlanıp ikinci vektörün 30 baytı yazıldığında
+süreç ölürse ilk çift kalır. İkinci kimlik yeniden yazılabilir.
+Biçimde vektör verisinin CRC'si yoktur. Boy ve kimlik değişmeden oluşan
+vektör bit hataları bu yöntemle saptanamaz.
+
+### Koordinatörün açılması ve eşzamanlı ADD
+
+`katalog.log` satırı sekiz onaltılık CRC32 hanesi, boşluk, JSON ve satır
+sonundan oluşur. CRC yalnızca JSON baytları içindir. JSON alanları
+`ID`, `Shard` ve gerçekten onay veren `Dugumler` listesidir.
+Açılışta her kimliğin kendi kopyaları ve her shard'ın son bilinen listesi
+yüklenir. Satır sonu eksik kuyruk kesilir. Tam satırda CRC hatası, yinelenen
+kimlik veya farklı KOPYA ayarı varsa dosya korunur ve açılış hata verir.
+
+`katalog.yaz` kimliği kilit altında ayırır. İkinci istek `ErrVar` alır.
+Ağ çağrıları sırasında kilit serbesttir. R farklı onaydan sonra satır ekleme
+ve `Sync` aynı kilit altında yapılır. Başarılı olursa bellek güncellenir.
+Disk hatasında yeni onaylar yeniden açılışa kadar durur. Onay gönderilmeden
+hemen önce süreç ölürse geçerli satır yeniden yüklenebilir.
+
+Üye 2, `Ekle` içindeki dağıtım fonksiyonundan gerçek `Konum` değerini döndürmeli,
+`Getir` ve `Sor` içinde `y.konum(id)` ile katalog dışı sonuçları elemelidir.
+Üye 1, `Kaydet`, `Getir`, `Ara`, mmap ve çalışma zamanı kilitlerini bağlamalıdır.
+Bu iki bağlantı tamamlanmadan uçtan uca disk ve shard modu hazır değildir.
+
+### Testler ve ölçüm
+
+Linux ortamında depo kökünden çalıştırın. Betik Bash, Docker Compose
+(`!override` destekli), `diff` ve `grep` kullanır. Her senaryo geçici bir proje
+açar, yalnızca o projenin birimlerini kaldırır. OK listeleri ve ölçüm çıktısı
+başta yazdırılan geçici dizinde kalır.
+
+```bash
+go build ./...
+go test -v ./dugum ./koordinator
+bash scripts/cokme-testi.sh          # T2 ve T3
+bash scripts/cokme-testi.sh T4 M3
+```
+
+| Senaryo | Denetim | Durum |
+|---|---|---|
+| T2 | 5 düğüm, R=2, 10.000 ADD, düğüm başına 3200–4800 kayıt. Bir düğüm öldükten sonra 10.000 metin ve 20 sabit ASK 10 karşılaştırması | BLOCKED |
+| T3 | ADD sürerken rastgele düğümü öldür, yeniden başlat, bütün OK kimliklerini GET ile denetle | BLOCKED |
+| T4 | 5.000 ADD sonrası koordinatörü öldür, yeniden başlat, tümünü oku ve 5001'i ekleyip oku | BLOCKED |
+| M3 | İki düğüm ve R=2 ile bir düğümde 1.000 Kaydet ve 100 Ara sırasında `strace -f -c` | BLOCKED |
+
+Bu sonuçlar eksik entegrasyondan kaynaklanıyor. M3 için gerçek çağrı sayısı
+henüz ölçülmedi. Yazma sırasına göre her yeni kayıt için iki dosya
+senkronizasyonu beklenir. Koordinatörün katalog senkronizasyonu düğüm izinde
+yer almaz. T2 için betik çökme öncesi sonuçları referans alır.
+T6 ayrıca en az dört fiziksel makine gerektirir.
+
+
 ## Repo nasıl kullanılmalıdır?
 
 - Bu repo, grubun **yalnızca bir üyesi** tarafından fork'lanmalıdır (sağ üstteki
