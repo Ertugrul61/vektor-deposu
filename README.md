@@ -75,13 +75,42 @@ bash scripts/cokme-testi.sh          # T2 ve T3
 bash scripts/cokme-testi.sh T4 M3
 ```
 
-31 Aralık 2026, tek bilgisayar. Linux amd64 hedefinde `go build ./...` geçti.
-Go 1.26.5 ile derlenen testler Alpine 3.22 konteynerinde çalıştırıldı.
-Düğümün dokuz kurtarma vakası ve kataloğun dört testi PASS aldı.
-Katalog testi 32 eşzamanlı istekte tek başarıyı, yarım satır yazan alt sürecin
-SIGKILL sonrası kurtarılmasını, bozuk satırı ve yazma hatasını kapsıyor.
-Bu testte düğüm onayları test fonksiyonundan gelir. Gerçek küme sonuçları aşağıdadır.
-Compose yapılandırması ve Bash sözdizimi de PASS aldı.
+1 Ocak 2027, tek bilgisayar. Linux amd64 hedefinde Go derlemesi,
+iki Docker imajının derlenmesi, Compose yapılandırması ve Bash sözdizimi
+denetimi geçti. Linux üzerinde `go test -race -count=1 -timeout 120s ./...`
+birim testlerinde veri yarışı bildirmedi. Süreç testi ayrı çalıştırıldı.
+Aşağıdaki bağımsız sınama için Go, Bash ve Linux
+konteynerleri çalıştırabilen Docker yeterlidir. Projenin mevcut veri
+dizinlerine erişmez. İlk çalıştırmada derleme ve 5.000 ayrı `fsync` zaman alabilir.
+
+```bash
+bash scripts/kurtarma-testi.sh
+```
+
+| Bağımsız sınama | Sonuç | Denetim |
+|---|---|---|
+| Düğüm | PASS · 14 vaka | Bozuk CRC, yarım başlık ve vektör, uzunluk sınırı, kimlik, ortadaki hatada dosyaları koruma, çok baytlı metin ofsetleri |
+| Katalog | PASS · 7 test | 32 eşzamanlı istekte tek başarı, bekleyen kaydın gizlenmesi, başka kimlikle ilerleme, hata sonrası yeniden deneme, bozuk satır, yazma hatası ve kopya değişimi |
+| Gerçek süreçlerle kurtarma | PASS · 1 test | Koordinatör ve düğümün SIGKILL sonrası açılması, STATS, dosyaların birebir doğrulanması ve yeni katalog kaydı |
+
+`TestSurecKurtarma` bir düğümde tek metin-vektör çifti ve katalogda 5.000
+girdi hazırlar. Kopya onaylarını test fonksiyonu sağlar. İzole Docker ağında
+gerçek koordinatör, sahte embedder ve düğüm başlatılır. Üç dosyanın sonuna
+beşer bayt eklenir. Düğüm ve koordinatör öldürülüp aynı dizinlerle başlatılır.
+STATS tekrar bir canlı düğümde bir kayıt ve katalogda 5.000 girdi göstermelidir.
+Dosyaların ilk hâliyle aynı olduğu ve 5.000 kimliğin konumları doğrulanır.
+Ardından katalog API'siyle 5.001'inci girdi eklenir. Bu sınama ağ üzerinden
+5.000 ADD ve GET çalıştırmadığı için T4 ayrı değerlendirilir.
+
+**Sistem çağrısı gözlemi.** Linux üzerinde `strace -f -qq -y -e trace=ftruncate,fsync`
+ile CRC ve katalog çökme testlerinde şu işlemler gözlendi. Tüm çağrılar 0 döndü.
+
+| Test | Gözlenen işlem | Gerekçe |
+|---|---|---|
+| CRC | Önce vektör 1544, sonra metin 22 bayta kesildi. Her kesmeden sonra bir fsync geldi. | Sağlam çiftin vektörü 8 + 1536 bayt, metni 16 bayt başlık ve 6 bayt UTF-8 veridir. |
+| Katalog çökmesi | İlk yazmada fsync, yeniden açılışta 46 bayta ftruncate ve fsync, sonraki yazmada fsync | İlk geçerli satır korunurken yarım son satır atıldı. |
+
+Bu iz yalnızca kurtarma çağrılarını gösterir. M3 yük ölçümü aşağıdaki küme testlerine dahildir.
 
 | Senaryo | Denetim | Durum |
 |---|---|---|
