@@ -40,19 +40,44 @@ package dugum
 // hash/crc32, sync. Hazır veritabanı kütüphanesi kullanılamaz.
 
 import (
+	"os"
+	"path/filepath"
 	"vektordeposu/vektor" // Sonuc
 )
 
 type DiskDepo struct {
-	klasor string
-	// TODO: açık dosyalar, id → ofset haritası, mmap edilmiş bölge, kilitler...
+	klasor        string
+	metin, vektor *os.File
+	ofset         map[uint64]int64
+	// Üye 1: mmap ve çalışma zamanı kilitleri
 }
 
 // AcDiskDepo, klasördeki dosyaları açmakta (yoksa oluşturmakta), kurtarma
 // adımlarını uygulamakta ve depoyu kullanıma hazırlamaktadır.
 func AcDiskDepo(klasor string) (*DiskDepo, error) {
-	// TODO
-	return nil, ErrYapilmadi
+	if err := os.MkdirAll(klasor, 0755); err != nil {
+		return nil, err
+	}
+	ac := func(ad string) (*os.File, error) {
+		return os.OpenFile(filepath.Join(klasor, ad), os.O_CREATE|os.O_RDWR|os.O_APPEND, 0644)
+	}
+	m, err := ac("metin.dat")
+	if err != nil {
+		return nil, err
+	}
+	v, err := ac("vektor.dat")
+	if err != nil {
+		m.Close()
+		return nil, err
+	}
+	o, err := kurtar(m, v)
+	if err != nil {
+		m.Close()
+		v.Close()
+		return nil, err
+	}
+	// Üye 1: eşlemeyi kurtarmadan sonra kur.
+	return &DiskDepo{klasor: klasor, metin: m, vektor: v, ofset: o}, nil
 }
 
 func (d *DiskDepo) Kaydet(id uint64, metin string, v []byte) error {
@@ -71,11 +96,15 @@ func (d *DiskDepo) Ara(sorgu []float32, k int) ([]vektor.Sonuc, error) {
 }
 
 func (d *DiskDepo) Sayi() int {
-	// TODO
-	return 0
+	return len(d.ofset)
 }
 
 func (d *DiskDepo) Kapat() error {
-	// TODO: munmap, close
-	return nil
+	// Üye 1: önce munmap.
+	e := d.metin.Close()
+	err := d.vektor.Close()
+	if e != nil {
+		return e
+	}
+	return err
 }
