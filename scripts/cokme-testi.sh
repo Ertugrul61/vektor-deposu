@@ -64,11 +64,22 @@ dogrula() {
 }
 
 sor() {
+    local -A goruldu
+    local id skor metin
     for ((q=1;q<=$1;q++)); do
         gonder "ASK 10 deneme metni $q"
         oku
         [[ $cevap == "RESULTS 10 $2/$2" ]]
-        for ((h=0;h<10;h++)); do oku; echo "$cevap"; done
+        goruldu=()
+        for ((h=0;h<10;h++)); do
+            oku
+            read -r id skor metin <<<"$cevap"
+            [[ $id =~ ^[1-9][0-9]*$ && $skor =~ ^-?[0-9]+[.][0-9]+$ ]]
+            [[ $metin == "deneme metni $id" && ! ${goruldu[$id]+var} ]]
+            (( id <= $3 ))
+            goruldu[$id]=1
+            echo "$cevap"
+        done
     done
 }
 
@@ -89,20 +100,22 @@ senaryo() {
             for ((i=1;i<=10000;i++)); do ekle "$i"; done
             bekle 5 10000 20000
             (( dengeli && kayit == 20000 ))
-            sor 20 5 >"$tmp/once"
+            sor 20 5 10000 >"$tmp/once"
             docker kill -s KILL "$hedef"
             bekle 4 10000 0
             dogrula
-            sor 20 4 >"$tmp/sonra"
+            sor 20 4 10000 >"$tmp/sonra"
             diff -u "$tmp/once" "$tmp/sonra" ;;
         T3)
             for ((i=1;i<=100;i++)); do ekle "$i"; done
             bekle 5 100 200
             # Ana süreç ADD göndermeye devam ederken rastgele düğümü öldür.
-            docker kill -s KILL "$hedef" &
-            pid=$!
             for ((i=101;i<=1000;i++)); do
                 gonder "ADD $i deneme metni $i"
+                if (( i == 101 )); then
+                    docker kill -s KILL "$hedef" &
+                    pid=$!
+                fi
                 oku
                 case "$cevap" in
                     OK) echo "$i" >>"$liste" ;;
@@ -110,6 +123,12 @@ senaryo() {
                     *) echo "$cevap" >&2; return 1 ;;
                 esac
             done
+            # Docker komutu yük bittikten sonra tamamlanırsa çökme anı doğrulanamaz.
+            if kill -0 "$pid" 2>/dev/null; then
+                wait "$pid"
+                echo "Yük bitmeden SIGKILL doğrulanamadı" >&2
+                return 1
+            fi
             wait "$pid"
             n=$(wc -l <"$liste")
             bekle 4 "$n" 0
@@ -133,11 +152,13 @@ senaryo() {
             sleep 1
             docker exec "$hedef" pidof strace
             for ((i=1;i<=1000;i++)); do ekle "$i"; done
-            sor 100 2 >"$tmp/ask"
+            sor 100 2 1000 >"$tmp/ask"
             docker exec "$hedef" sh -c 'kill -INT "$(pidof strace)"'
             wait "$pid" || true
             docker exec "$hedef" cat /tmp/m3 | tee "$tmp/m3.txt"
-            grep -q fsync "$tmp/m3.txt" ;;
+            grep -q fsync "$tmp/m3.txt"
+            bekle 2 1000 2000
+            (( kayit == 2000 )) ;;
     esac
 }
 
